@@ -13,7 +13,9 @@ def dt_username(request):
     try:
         jsons = json.loads(request.body)
     except json.JSONDecodeError:
-        data = [{"function": "dt_username"}]
+        data = [{  
+            
+             "function": "dt_username"}]
         return JsonResponse(sendResponse(request, 1002, data))
     
     required_fields = ["action", "account_number"]
