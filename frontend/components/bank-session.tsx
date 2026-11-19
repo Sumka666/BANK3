@@ -15,6 +15,7 @@ type BankSessionValue = {
 
 const BankSessionContext = createContext<BankSessionValue | null>(null);
 const STORAGE_KEY = "bank3-user";
+const TOKEN_KEY = "bank3-session";
 
 export function BankSessionProvider({ children }: { children: ReactNode }) {
   const [user, setUserState] = useState<BankUser | null>(null);
@@ -33,16 +34,20 @@ export function BankSessionProvider({ children }: { children: ReactNode }) {
     const restore = async () => {
       try {
         const saved = sessionStorage.getItem(STORAGE_KEY);
-        if (saved) {
+        const token = sessionStorage.getItem(TOKEN_KEY);
+        if (saved && token) {
           const restored = JSON.parse(saved) as BankUser;
           if (restored.account_id && active) {
             setUserState(restored);
             await loadAccount(restored.account_id);
           }
+        } else if (saved) {
+          sessionStorage.removeItem(STORAGE_KEY);
         }
       } catch {
         sessionStorage.removeItem(STORAGE_KEY);
-        if (active) setAccount(null);
+        sessionStorage.removeItem(TOKEN_KEY);
+        if (active) { setUserState(null); setAccount(null); }
       } finally {
         if (active) setLoading(false);
       }
@@ -52,24 +57,29 @@ export function BankSessionProvider({ children }: { children: ReactNode }) {
   }, [loadAccount]);
 
   const setUser = useCallback((nextUser: BankUser) => {
-    setUserState(nextUser);
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(nextUser));
+    const storedUser = { ...nextUser };
+    delete storedUser.session_token;
+    setUserState(storedUser);
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(storedUser));
   }, []);
 
   const login = useCallback(async (email: string, password: string) => {
     const passwordhash = await passwordDigest(password);
     const response = await bankPost<BankUser[]>("login", { action: "login", email: email.trim().toLowerCase(), passwordhash });
     const nextUser = response.data?.[0];
-    if (!nextUser?.account_id) throw new Error("Нэвтрэх хариунд хэрэглэгчийн дугаар ирсэнгүй.");
+    if (!nextUser?.account_id || !nextUser.session_token) throw new Error("Нэвтрэх хариунд хэрэглэгчийн сесс ирсэнгүй.");
+    sessionStorage.setItem(TOKEN_KEY, nextUser.session_token);
     setUser(nextUser);
     await loadAccount(nextUser.account_id);
   }, [loadAccount, setUser]);
 
   const logout = useCallback(() => {
+    if (user) void bankPost("logout", { action: "logout", account_id: user.account_id }).catch(() => undefined);
     sessionStorage.removeItem(STORAGE_KEY);
+    sessionStorage.removeItem(TOKEN_KEY);
     setUserState(null);
     setAccount(null);
-  }, []);
+  }, [user]);
 
   const value = useMemo(() => ({ user, account, loading, login, logout, refreshAccount: () => user ? loadAccount(user.account_id) : Promise.resolve(null), setUser }), [user, account, loading, login, logout, loadAccount, setUser]);
   return <BankSessionContext.Provider value={value}>{children}</BankSessionContext.Provider>;

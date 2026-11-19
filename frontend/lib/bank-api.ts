@@ -15,9 +15,10 @@ export class BankApiError extends Error {
 export async function bankPost<T>(path: string, payload: object): Promise<ApiEnvelope<T>> {
   let response: Response;
   try {
+    const token = typeof window === "undefined" ? null : sessionStorage.getItem("bank3-session");
     response = await fetch(`/api/${path.replace(/^\/+|\/+$/g, "")}/`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      headers: { "Content-Type": "application/json", Accept: "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: JSON.stringify(payload),
       cache: "no-store",
     });
@@ -55,6 +56,7 @@ export type BankUser = {
   lastname: string;
   status?: string;
   created_at?: string | null;
+  session_token?: string;
 };
 
 export type BankAccount = {
@@ -62,6 +64,7 @@ export type BankAccount = {
   account_number: string | number;
   balance: number | string;
   currency?: string;
+  account_token?: string;
 };
 
 export type BankTransaction = {

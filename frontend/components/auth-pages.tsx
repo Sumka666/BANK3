@@ -65,9 +65,13 @@ export function ForgotPasswordPage() {
     event.preventDefault(); setBusy(true); setMessage(""); setError(false);
     try {
       if (step === "email") {
-        await bankPost("forgotpassword", { action: "forgotPassword", email: email.trim().toLowerCase() });
+        const response = await bankPost<Array<{ development_code?: string }>>("forgotpassword", { action: "forgotPassword", email: email.trim().toLowerCase() });
         setStep("code");
-        setMessage("Сэргээх хүсэлтийг сервер хүлээн авлаа. Баталгаажуулах кодын и-мэйл илгээх тохиргоог backend дээр идэвхжүүлэх шаардлагатай.");
+        const developmentCode = response.data?.[0]?.development_code;
+        if (developmentCode) setCode(developmentCode);
+        setMessage(developmentCode
+          ? `Баталгаажуулах код: ${developmentCode}`
+          : "Бүртгэлтэй бол баталгаажуулах код таны и-мэйлд илгээгдлээ.");
       } else if (step === "code") {
         const response = await bankPost<Array<{ account_id: number; email: string; verified: boolean }>>("verifyuser", { action: "verifyUser", reset_code: code.trim() });
         setAccountId(response.data?.[0]?.account_id ?? null);
@@ -75,7 +79,7 @@ export function ForgotPasswordPage() {
       } else {
         if (!accountId) throw new Error("Баталгаажуулах кодыг дахин шалгана уу.");
         const new_password = await passwordDigest(password);
-        await bankPost("newpassword", { action: "newPassword", account_id: accountId, new_password });
+        await bankPost("newpassword", { action: "newPassword", account_id: accountId, reset_code: code.trim(), new_password });
         setMessage("Нууц үгийг шинэчиллээ. Нэвтрэх хуудас руу орж болно.");
         setStep("email");
       }

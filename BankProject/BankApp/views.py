@@ -1,6 +1,3 @@
-from django.shortcuts import render
-from BankProject.settings import sendResponse, connectDB, disconnectDB
+"""Compatibility imports for the original application view module."""
 
-# Create your views here.
-
-
+from BankApp.api_views import dt_user, dt_update_user

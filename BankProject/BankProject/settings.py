@@ -11,8 +11,10 @@ https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 
 from pathlib import Path
-import psycopg2
-from datetime import datetime
+import os
+
+from django.core.exceptions import ImproperlyConfigured
+from django.utils import timezone
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -22,12 +24,14 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-*ia2*obyi&7icq+%)k-x1+wn8x9fnr(y%bv7t0_2d=zfsznwc0'
-
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+DEBUG = os.environ.get('DJANGO_DEBUG', 'true').lower() == 'true'
+SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', 'django-insecure-local-development-only-key' if DEBUG else '')
+if not SECRET_KEY:
+    raise ImproperlyConfigured('Set DJANGO_SECRET_KEY before starting with DJANGO_DEBUG=false.')
+DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
-ALLOWED_HOSTS = ["*"]
+ALLOWED_HOSTS = [host.strip() for host in os.environ.get('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1,testserver').split(',') if host.strip()]
 
 
 # Application definition
@@ -75,12 +79,22 @@ WSGI_APPLICATION = 'BankProject.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/6.0/ref/settings/#databases
 
-DATABASES = {
-    'default': {
+if os.environ.get('BANK_DB_ENGINE', 'sqlite').lower() == 'postgres':
+    DATABASES = {'default': {
+        'ENGINE': 'django.db.backends.postgresql',
+        'NAME': os.environ.get('BANK_DB_NAME', 'dbsw23'),
+        'USER': os.environ.get('BANK_DB_USER', ''),
+        'PASSWORD': os.environ.get('BANK_DB_PASSWORD', ''),
+        'HOST': os.environ.get('BANK_DB_HOST', '127.0.0.1'),
+        'PORT': os.environ.get('BANK_DB_PORT', '5432'),
+        'CONN_MAX_AGE': 60,
+    }}
+else:
+    DATABASES = {'default': {
         'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
-    }
-}
+        'NAME': os.environ.get('BANK_DB_PATH', str(BASE_DIR / 'db.sqlite3')),
+        'OPTIONS': {'timeout': 20},
+    }}
 
 
 # Password validation
@@ -105,9 +119,9 @@ AUTH_PASSWORD_VALIDATORS = [
 # Internationalization
 # https://docs.djangoproject.com/en/6.0/topics/i18n/
 
-LANGUAGE_CODE = 'en-us'
+LANGUAGE_CODE = 'mn'
 
-TIME_ZONE = 'UTC'
+TIME_ZONE = 'Asia/Ulaanbaatar'
 
 USE_I18N = True
 
@@ -118,6 +132,17 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/6.0/howto/static-files/
 
 STATIC_URL = 'static/'
+EMAIL_BACKEND = os.environ.get('BANK_EMAIL_BACKEND',
+                              'django.core.mail.backends.console.EmailBackend' if DEBUG
+                              else 'django.core.mail.backends.smtp.EmailBackend')
+DEFAULT_FROM_EMAIL = os.environ.get('BANK_FROM_EMAIL', 'noreply@bank.local')
+BANK_DEMO_OPENING_BALANCE = os.environ.get('BANK_DEMO_OPENING_BALANCE', '1000000.00')
+BANK_DAILY_TRANSFER_LIMIT = os.environ.get('BANK_DAILY_TRANSFER_LIMIT', '1000000.00')
+EMAIL_HOST = os.environ.get('BANK_EMAIL_HOST', '')
+EMAIL_PORT = int(os.environ.get('BANK_EMAIL_PORT', '587'))
+EMAIL_HOST_USER = os.environ.get('BANK_EMAIL_USER', '')
+EMAIL_HOST_PASSWORD = os.environ.get('BANK_EMAIL_PASSWORD', '')
+EMAIL_USE_TLS = os.environ.get('BANK_EMAIL_USE_TLS', 'true').lower() == 'true'
 
 
 def sendResponse(request, resultCode, data, action = 'no action'):
@@ -127,39 +152,24 @@ def sendResponse(request, resultCode, data, action = 'no action'):
     response['data'] = data
     response["dataSize"] = len(data) if data else 0
     response['action'] = action
-    response['curdate'] = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    response['curdate'] = timezone.localtime().strftime('%Y-%m-%d %H:%M:%S')
 
     return response
 
 #sendResponce
 
 
-def connectDB():
-    conn = psycopg2.connect(
-        host = '192.168.0.15',
-        # host = '59.153.86.254',
-        dbname = 'dbsw23',
-        user = 'usersw23',
-        password = 'passpass',
-        port = 5938,
-    )
-    return conn
-#connectDB
-
-
-def disconnectDB(conn):
-    conn.close()
-#disconnectDB
-
 resultMessages = {
     1001 : "wrong method",
     1002 : "JSON buruu",
     1003 : "Talbar dutuu",
     1004 : "Not found",
+    1005 : "Үйлдлийн мэдээлэл буруу байна",
     200 : "Success",
     400 : "Bad request",
     1006 : "DB Дотоод алдаа гарлаа",
     1007 : "Хэрэглэгчийн нэр, эсвэл нууц үг буруу байна",
+    1008 : "Бүртгэлийн мэдээлэл давхардсан байна",
     2000 : "Нууц үг амжилттай шинэчлэгдлээ",
     2001 : "Хуучин нууц үг буруу байна",
     

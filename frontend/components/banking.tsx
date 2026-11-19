@@ -1,23 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import {
-  Activity, ArrowDownUp, ArrowLeft, ArrowRight, Bell, Bookmark,
+  Activity, ArrowDownUp, ArrowLeft, ArrowRight, Bell,
   CalendarClock, Check, ChevronDown, ChevronRight, CircleHelp, Copy,
   CreditCard, Eye, EyeOff, FileClock, FileText, Globe2, Headphones, House,
-  Landmark, LogOut, Menu, MessageCircle, MoreHorizontal, Plus, ReceiptText,
-  Search, ShieldCheck, Smartphone, Sparkles, Wallet, WalletCards, X,
+  Landmark, LogOut, Menu, MessageCircle, MoreHorizontal, Plus, QrCode, ReceiptText,
+  Search, Send, ShieldCheck, Smartphone, Sparkles, Wallet, WalletCards, X,
 } from "lucide-react";
 import { BankApiError, bankPost, type BankAccount, type BankTransaction } from "@/lib/bank-api";
 import { useBankSession } from "@/components/bank-session";
-
-const exchangeRows = [
-  ["USD", "3,568.00", "3,590.00"], ["EUR", "3,875.00", "3,950.00"],
-  ["CNY", "493.00", "505.00"], ["KRW", "2.42", "2.68"],
-  ["JPY", "23.10", "24.20"], ["RUB", "37.60", "40.00"],
-  ["GBP", "4,510.00", "4,640.00"], ["CHF", "4,050.00", "4,180.00"],
-];
 
 export function BankMark({ small = false }: { small?: boolean }) {
   return <span className={`bank-mark${small ? " bank-mark-small" : ""}`} aria-hidden="true"><span>G</span></span>;
@@ -69,7 +62,7 @@ function AccountCard({ account, balanceVisible, onCopy, onNotice }: { account: B
 }
 
 function LeftSidebar({ balanceVisible, setBalanceVisible, onNotice }: { balanceVisible: boolean; setBalanceVisible: () => void; onNotice: (message: string) => void }) {
-  const { user, account } = useBankSession();
+  const { user, account, refreshAccount } = useBankSession();
   const copyAccount = async () => {
     if (!account) { onNotice("Данс харахын тулд нэвтэрнэ үү."); return; }
     try { await navigator.clipboard.writeText(String(account.account_number)); onNotice("Дансны дугаар хуулагдлаа."); }
@@ -81,93 +74,123 @@ function LeftSidebar({ balanceVisible, setBalanceVisible, onNotice }: { balanceV
     <aside className="left-rail">
       <section className="welcome-card"><div className="welcome-top"><span>Өдрийн мэнд</span><button className="quiet-icon" onClick={setBalanceVisible} aria-label={balanceVisible ? "Үлдэгдэл нуух" : "Үлдэгдэл харах"}>{balanceVisible ? <Eye size={16} /> : <EyeOff size={16} />}</button></div><h1>{fullName}</h1><span className="welcome-id">{user ? `Харилцагчийн дугаар · ${user.account_id}` : "Дансны мэдээлэл харахын тулд нэвтэрнэ үү"}</span><div className="total-balance"><span>Нийт үлдэгдэл</span><b>{balanceVisible ? balance ?? "—" : "••••••••"}<small>₮</small></b></div></section>
       <section className="quick-actions"><h2 className="rail-heading">Шуурхай үйлдэл</h2><div className="quick-grid">
-        <button onClick={() => onNotice("Картын үйлчилгээг сонголоо.")}><span className="quick-icon coral"><CreditCard size={18} /></span>Карт</button>
-        <button onClick={() => onNotice("Хадгаламжийн үйлчилгээг сонголоо.")}><span className="quick-icon violet"><Wallet size={18} /></span>Хадгаламж</button>
-        <button onClick={() => onNotice("Бусад үйлчилгээг сонголоо.")}><span className="quick-icon blue"><MoreHorizontal size={19} /></span>Бусад</button>
+        <button disabled title="Карт гаргагчийн үйлчилгээ холбогдоогүй"><span className="quick-icon coral"><CreditCard size={18} /></span>Карт</button>
+        <button disabled title="Хадгаламжийн бүтээгдэхүүний үйлчилгээ холбогдоогүй"><span className="quick-icon violet"><Wallet size={18} /></span>Хадгаламж</button>
+        <Link href="/support"><span className="quick-icon blue"><MoreHorizontal size={19} /></span>Бусад</Link>
         <Link href="/transaction"><span className="quick-icon mint"><ArrowDownUp size={18} /></span>Гүйлгээ</Link>
       </div></section>
-      <section className="accounts-section"><div className="section-title-row"><h2 className="rail-heading">Миний данс</h2><button className="tiny-add" aria-label="Данс нэмэх" onClick={() => onNotice("Энэ backend-д данс үүсгэх API байхгүй.")}><Plus size={15} /></button></div><div className="subsection-label"><span>Харилцах данс</span>{account && <button onClick={() => onNotice("Дансны мэдээлэл backend-ээс ачаалагдсан.")}>Шинэчлэх <ChevronRight size={12} /></button>}</div>{account ? <AccountCard account={account} balanceVisible={balanceVisible} onCopy={copyAccount} onNotice={onNotice} /> : <p className="bank-empty">{user ? "Дансны мэдээлэл олдсонгүй." : <><Link href="/login">Нэвтэрч</Link> дансны мэдээллээ харах</>}</p>}</section>
-      <section className="cards-section"><div className="section-title-row"><h2 className="rail-heading">Дебит карт</h2><button className="tiny-add" aria-label="Карт нэмэх" onClick={() => onNotice("Backend-д картын жагсаалт, карт үүсгэх API алга.")}><Plus size={15} /></button></div><p className="bank-empty">Картын өгөгдөл backend API-д хараахан байхгүй.</p></section>
+      <section className="accounts-section"><div className="section-title-row"><h2 className="rail-heading">Миний данс</h2><button className="tiny-add" aria-label="Данс нэмэх" disabled title="Одоогоор харилцагч бүр нэг данстай"><Plus size={15} /></button></div><div className="subsection-label"><span>Харилцах данс</span>{account && <button onClick={() => void refreshAccount().then(() => onNotice("Дансны мэдээллийг шинэчиллээ.")).catch(() => onNotice("Дансны мэдээлэл шинэчилж чадсангүй."))}>Шинэчлэх <ChevronRight size={12} /></button>}</div>{account ? <AccountCard account={account} balanceVisible={balanceVisible} onCopy={copyAccount} onNotice={() => void refreshAccount().then(() => onNotice("Дансны мэдээллийг шинэчиллээ.")).catch(() => onNotice("Дансны мэдээлэл шинэчилж чадсангүй."))} /> : <p className="bank-empty">{user ? "Дансны мэдээлэл олдсонгүй." : <><Link href="/login">Нэвтэрч</Link> дансны мэдээллээ харах</>}</p>}</section>
+      <section className="cards-section"><div className="section-title-row"><h2 className="rail-heading">Дебит карт</h2><button className="tiny-add" aria-label="Карт нэмэх" disabled title="Карт гаргагчийн үйлчилгээ холбогдоогүй"><Plus size={15} /></button></div><p className="bank-empty">Карт гаргагчийн холболт тохируулаагүй байна.</p></section>
       <section className="credit-section"><h2 className="rail-heading">Кредит карт</h2><p className="bank-empty">Кредит картын өгөгдөл backend API-д хараахан байхгүй.</p></section>
     </aside>
   );
 }
 
 function SecurityBanner() {
-  return <div className="security-banner"><span className="security-icon"><ShieldCheck size={17} /></span><p><b>Аюулгүй байдлын сануулга</b><span>Таны нэвтэрсэн төхөөрөмж баталгаажаагүй тул гүйлгээ хийх дээд лимит <strong>1,000,000₮</strong> байна.</span></p><button aria-label="Сануулах мэдээлэл" title="Аюулгүй байдлын мэдээлэл"><CircleHelp size={16} /></button></div>;
+  return <div className="security-banner"><span className="security-icon"><ShieldCheck size={17} /></span><p><b>Аюулгүй байдлын сануулга</b><span>Шилжүүлгийн өдрийн лимит <strong>1,000,000₮</strong>.</span></p><button aria-label="Сануулах мэдээлэл" title="Аюулгүй байдлын мэдээлэл"><CircleHelp size={16} /></button></div>;
 }
 
-function ShortcutCards({ onNotice }: { onNotice: (message: string) => void }) {
-  return <div className="shortcut-grid"><Link href="/transactions"><span className="shortcut-symbol lilac"><FileText size={19} /></span><span><b>Дансны хуулга</b><small>Орлого, зарлагаа харах</small></span><ArrowRight size={15} /></Link><button onClick={() => onNotice("Нэгж, дата цэнэглэх backend API байхгүй.")}><span className="shortcut-symbol amber"><Smartphone size={19} /></span><span><b>Нэгж, дата</b><small>API холбогдоогүй</small></span><ArrowRight size={15} /></button><button onClick={() => onNotice("Тусламжийн төвийн backend API байхгүй.")}><span className="shortcut-symbol teal"><Headphones size={19} /></span><span><b>Тусламж</b><small>API холбогдоогүй</small></span><ArrowRight size={15} /></button></div>;
+function ShortcutCards() {
+  return <div className="shortcut-grid"><Link href="/transactions"><span className="shortcut-symbol lilac"><FileText size={19} /></span><span><b>Дансны хуулга</b><small>Орлого, зарлагаа харах</small></span><ArrowRight size={15} /></Link><button disabled title="Үүрэн холбооны үйлчилгээ үзүүлэгчийн API холбогдоогүй"><span className="shortcut-symbol amber"><Smartphone size={19} /></span><span><b>Нэгж, дата</b><small>Үйлчилгээ үзүүлэгч холбогдоогүй</small></span><ArrowRight size={15} /></button><Link href="/support"><span className="shortcut-symbol teal"><Headphones size={19} /></span><span><b>Тусламж</b><small>Хүсэлт илгээх</small></span><ArrowRight size={15} /></Link><Link href="/qr"><span className="shortcut-symbol lilac"><QrCode size={19} /></span><span><b>QR нэхэмжлэх</b><small>Төлбөрийн QR үүсгэх</small></span><ArrowRight size={15} /></Link></div>;
 }
 
 function SavedRecipients() {
+  const { user } = useBankSession();
   const [open, setOpen] = useState(true);
-  return <section className="saved-card"><button className="saved-title" onClick={() => setOpen(!open)} aria-expanded={open}><span><span className="saved-title-icon"><CalendarClock size={17} /></span><span><b>Тогтмол гүйлгээ</b><small>Хадгалсан хүлээн авагч</small></span></span><ChevronDown size={17} className={open ? "rotate-icon" : ""} /></button>{open && <p className="bank-empty">Хүлээн авагч хадгалах API одоогоор алга.</p>}<Link className="manage-saved" href="/transaction">Шинэ гүйлгээ <ArrowRight size={14} /></Link></section>;
+  const [rows, setRows] = useState<Array<{ id: number; account_number: string; label: string }>>([]);
+  useEffect(() => {
+    if (!user) return;
+    void bankPost<typeof rows>("savedrecipients", { action: "list", account_id: user.account_id })
+      .then((response) => setRows(response.data ?? []))
+      .catch(() => setRows([]));
+  }, [user]);
+  const visibleRows = user ? rows : [];
+  return <section className="saved-card"><button className="saved-title" onClick={() => setOpen(!open)} aria-expanded={open}><span><span className="saved-title-icon"><CalendarClock size={17} /></span><span><b>Хадгалсан хүлээн авагч</b><small>{visibleRows.length} данс</small></span></span><ChevronDown size={17} className={open ? "rotate-icon" : ""} /></button>{open && (visibleRows.length ? visibleRows.map((row) => <Link className="saved-recipient-row" href="/transaction" key={row.id}><span>{row.label}</span><small>{row.account_number}</small></Link>) : <p className="bank-empty">Хүлээн авагчийн дансаа гүйлгээний хуудсаас хадгална уу.</p>)}<Link className="manage-saved" href="/transaction">Шинэ гүйлгээ <ArrowRight size={14} /></Link></section>;
 }
 
 function CurrencyExchange() {
-  const [cash, setCash] = useState(false);
-  const displayedRows = exchangeRows.map(([currency, buy, sell]) => {
-    if (!cash) return [currency, buy, sell];
-    const format = (value: string, spread: number) => (Number(value.replaceAll(",", "")) * spread).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    return [currency, format(buy, 0.996), format(sell, 1.004)];
-  });
-  return <section className="currency-card"><div className="currency-heading"><span className="currency-icon"><Globe2 size={17} /></span><span><b>Валютын ханш · жишээ</b><small>Backend ханшийн API алга</small></span><button aria-label="Ханшийн мэдээлэл" title="Жишээ өгөгдөл"><Activity size={15} /></button></div><div className="currency-toggle"><button className={!cash ? "selected" : ""} onClick={() => setCash(false)}>Бэлэн бус</button><button className={cash ? "selected" : ""} onClick={() => setCash(true)}>Бэлэн</button></div><div className="currency-table"><div className="currency-row currency-label"><span>Валют</span><span>Банк авах</span><span>Банк зарах</span></div>{displayedRows.map(([currency, buy, sell]) => <div className="currency-row" key={currency}><span className="currency-name"><i className={`currency-flag flag-${currency.toLowerCase()}`} />{currency}</span><span>{buy}</span><span>{sell}</span></div>)}</div><button className="currency-more" onClick={() => setCash((value) => !value)}>Бэлэн / бэлэн бус ханш солих <ArrowRight size={14} /></button></section>;
+  return <section className="currency-card"><div className="currency-heading"><span className="currency-icon"><Globe2 size={17} /></span><span><b>Валютын ханш</b><small>Бодит цагийн мэдээлэл</small></span></div><p className="bank-empty">Ханшийн үйлчилгээ үзүүлэгч холбогдоогүй байна. Баталгаатай ханш иртэл ханш харуулахгүй.</p></section>;
 }
 
-function PromoCard({ onNotice }: { onNotice: (message: string) => void }) {
-  return <button className="promo-card" onClick={() => onNotice("Голомт банкны урамшуулал")}><span className="promo-orbit orbit-one" /><span className="promo-orbit orbit-two" /><span className="promo-kicker"><Sparkles size={13} /> ГОЛОМТЫН БОЛОМЖ</span><strong>Өдөр бүр<br />шинэ боломж.</strong><small>Дижитал банкны үйлчилгээгээ<br />нэг дороос ашиглаарай.</small><span className="promo-link">Дэлгэрэнгүй <ArrowRight size={13} /></span></button>;
+function PromoCard() {
+  return <Link className="promo-card" href="/support"><span className="promo-orbit orbit-one" /><span className="promo-orbit orbit-two" /><span className="promo-kicker"><Sparkles size={13} /> ТУСЛАМЖ</span><strong>Танд тусалъя.</strong><small>Асуулт, асуудлаа илгээж<br />хариуг нь хянаарай.</small><span className="promo-link">Хүсэлт илгээх <ArrowRight size={13} /></span></Link>;
 }
 
-function RightSidebar({ active, onNotice }: { active: "home" | "transaction"; onNotice: (message: string) => void }) {
-  return <aside className="right-rail">{active === "home" ? <PromoCard onNotice={onNotice} /> : <DailyLimitCard />}<CurrencyExchange /><div className="support-card"><span className="support-icon"><MessageCircle size={17} /></span><span><b>Танд туслах уу?</b><small>Бидэнтэй холбогдох</small></span><ChevronRight size={15} /></div></aside>;
+function RightSidebar({ active }: { active: "home" | "transaction" }) {
+  return <aside className="right-rail">{active === "home" ? <PromoCard /> : <DailyLimitCard />}<CurrencyExchange /><Link className="support-card" href="/support"><span className="support-icon"><MessageCircle size={17} /></span><span><b>Танд туслах уу?</b><small>Бидэнтэй холбогдох</small></span><ChevronRight size={15} /></Link></aside>;
 }
 
 function DailyLimitCard() {
-  return <section className="limit-card"><div className="limit-head"><span className="limit-icon"><Activity size={17} /></span><span><b>Өдрийн гүйлгээний лимит</b><small>Лимитийн API холбогдоогүй</small></span><button aria-label="Лимитийн мэдээлэл" title="Backend-д өдрийн лимитийн endpoint алга"><CircleHelp size={15} /></button></div><p className="bank-empty">Лимитийн мэдээллийг серверээс авах боломжгүй.</p></section>;
+  const { user } = useBankSession();
+  const [limit, setLimit] = useState<{ limit: string; used: string; remaining: string; currency: string } | null>(null);
+  useEffect(() => {
+    if (!user) return;
+    void bankPost<Array<{ limit: string; used: string; remaining: string; currency: string }>>("limit", { action: "getDailyLimit", account_id: user.account_id })
+      .then((response) => setLimit(response.data?.[0] ?? null))
+      .catch(() => setLimit(null));
+  }, [user]);
+  return <section className="limit-card"><div className="limit-head"><span className="limit-icon"><Activity size={17} /></span><span><b>Өдрийн гүйлгээний лимит</b><small>{limit ? `Үлдсэн ${Number(limit.remaining).toLocaleString("mn-MN")} ${limit.currency}` : "Нэвтэрч мэдээллээ хараарай"}</small></span><button aria-label="Лимитийн мэдээлэл" title="Өдрийн шилжүүлгийн хязгаар"><CircleHelp size={15} /></button></div><p className="bank-empty">{limit ? `Өдрийн ${Number(limit.limit).toLocaleString("mn-MN")} ${limit.currency} · Ашигласан ${Number(limit.used).toLocaleString("mn-MN")}` : "Нэвтэрсэн үед лимитийн мэдээлэл харагдана."}</p></section>;
 }
 
 export function BankPageFrame({ children, active = "home" }: { children: ReactNode; active?: "home" | "transaction" }) {
   const [notice, setNotice] = useState("");
   const [balanceVisible, setBalanceVisible] = useState(true);
   useEffect(() => { if (!notice) return; const timer = window.setTimeout(() => setNotice(""), 2800); return () => window.clearTimeout(timer); }, [notice]);
-  return <div className="bank-app"><Header active={active} onNotice={setNotice} /><div className="bank-layout"><LeftSidebar balanceVisible={balanceVisible} setBalanceVisible={() => setBalanceVisible((visible) => !visible)} onNotice={setNotice} /><main className="center-column">{children}</main><RightSidebar active={active} onNotice={setNotice} /></div>{notice && <div className="bank-toast" role="status"><Check size={16} />{notice}<button onClick={() => setNotice("")} aria-label="Мэдэгдлийг хаах"><X size={14} /></button></div>}</div>;
+  return <div className="bank-app"><Header active={active} onNotice={setNotice} /><div className="bank-layout"><LeftSidebar balanceVisible={balanceVisible} setBalanceVisible={() => setBalanceVisible((visible) => !visible)} onNotice={setNotice} /><main className="center-column">{children}</main><RightSidebar active={active} /></div>{notice && <div className="bank-toast" role="status"><Check size={16} />{notice}<button onClick={() => setNotice("")} aria-label="Мэдэгдлийг хаах"><X size={14} /></button></div>}</div>;
 }
 
 export function HomeDashboard() {
   const { user, account } = useBankSession();
   const [balanceVisible, setBalanceVisible] = useState(true);
   const [notice, setNotice] = useState("");
+  const [introDate, setIntroDate] = useState("");
   const [transactions, setTransactions] = useState<BankTransaction[]>([]);
+  const [transactionsFor, setTransactionsFor] = useState<number | null>(null);
   const [statementMessage, setStatementMessage] = useState("");
   useEffect(() => {
-    if (!user || !account) { setTransactions([]); return; }
+    const timer = window.setTimeout(() => {
+      setIntroDate(new Intl.DateTimeFormat("mn-MN", { timeZone: "Asia/Ulaanbaatar", day: "2-digit", month: "short" }).format(new Date()));
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+  useEffect(() => {
+    if (!user || !account) return;
     let active = true;
     void bankPost<BankTransaction[]>("number", { action: "get_account_statement", account_id: user.account_id, account_number: account.account_number })
-      .then((response) => { if (active) { setTransactions(response.data ?? []); setStatementMessage(""); } })
+      .then((response) => { if (active) { setTransactions(response.data ?? []); setTransactionsFor(account.account_id); setStatementMessage(""); } })
       .catch((error: unknown) => { if (active) setStatementMessage(error instanceof BankApiError ? error.message : "Хуулга ачаалж чадсангүй."); });
     return () => { active = false; };
   }, [user, account]);
   useEffect(() => { if (!notice) return; const timer = window.setTimeout(() => setNotice(""), 2600); return () => window.clearTimeout(timer); }, [notice]);
   const fullName = user ? `${user.firstname} ${user.lastname}`.trim() : "зочин";
+  const visibleTransactions = user && account?.account_id === transactionsFor ? transactions : [];
   const totalBalance = account ? Number(account.balance).toLocaleString("mn-MN") : "—";
-  return <div className="bank-app"><Header active="home" onNotice={setNotice} /><div className="bank-layout"><LeftSidebar balanceVisible={balanceVisible} setBalanceVisible={() => setBalanceVisible(!balanceVisible)} onNotice={setNotice} /><main className="center-column"><SecurityBanner /><div className="home-intro"><div><span className="eyebrow">ТАНЫ САНХҮҮГИЙН ОРЧИН</span><h1>Өдрийн мэнд, {fullName}</h1><p>Өнөөдрийн санхүүгийн мэдээллээ нэг дороос хараарай.</p></div><span className="intro-date">{new Intl.DateTimeFormat("mn-MN", { timeZone: "Asia/Ulaanbaatar", day: "2-digit", month: "short" }).format(new Date())}<small>УЛААНБААТАР</small></span></div><ShortcutCards onNotice={setNotice} /><SavedRecipients /><button className="customize-button" onClick={() => setNotice("Виджетийн тохиргооны API одоогоор байхгүй.")}><Sparkles size={15} />Виджет тохируулах</button><div className="home-lower"><section className="mini-overview"><div><span className="mini-icon"><WalletCards size={16} /></span><span><b>Миний санхүү</b><small>Дансны тойм</small></span><ArrowRight size={15} /></div><strong>{balanceVisible ? `${totalBalance} ₮` : "••••••••"}</strong><small>{account ? "Backend дансны үлдэгдэл" : "Нэвтэрч дансаа холбоно уу"}</small></section><section className="mini-overview mini-overview-accent"><div><span className="mini-icon"><ReceiptText size={16} /></span><span><b>Сүүлийн гүйлгээ</b><small>Backend хуулгын мэдээлэл</small></span><Link href="/transactions" aria-label="Гүйлгээний хуулга"><ArrowRight size={15} /></Link></div><strong>{transactions.length} <small>гүйлгээ</small></strong><small>{statementMessage || (user && account ? "Шинэчилсэн дансны хуулга" : "Хуулга харахын тулд нэвтэрнэ үү")}</small></section></div></main><RightSidebar active="home" onNotice={setNotice} /></div>{notice && <div className="bank-toast" role="status"><Check size={16} />{notice}<button onClick={() => setNotice("")} aria-label="Мэдэгдлийг хаах"><X size={14} /></button></div>}</div>;
+  return <div className="bank-app"><Header active="home" onNotice={setNotice} /><div className="bank-layout"><LeftSidebar balanceVisible={balanceVisible} setBalanceVisible={() => setBalanceVisible(!balanceVisible)} onNotice={setNotice} /><main className="center-column"><SecurityBanner /><div className="home-intro"><div><span className="eyebrow">ТАНЫ САНХҮҮГИЙН ОРЧИН</span><h1>Өдрийн мэнд, {fullName}</h1><p>Өнөөдрийн санхүүгийн мэдээллээ нэг дороос хараарай.</p></div><span className="intro-date">{introDate}<small>УЛААНБААТАР</small></span></div><ShortcutCards /><SavedRecipients /><div className="home-lower"><section className="mini-overview"><div><span className="mini-icon"><WalletCards size={16} /></span><span><b>Миний санхүү</b><small>Дансны тойм</small></span><ArrowRight size={15} /></div><strong>{balanceVisible ? `${totalBalance} ₮` : "••••••••"}</strong><small>{account ? "Backend дансны үлдэгдэл" : "Нэвтэрч дансаа холбоно уу"}</small></section><section className="mini-overview mini-overview-accent"><div><span className="mini-icon"><ReceiptText size={16} /></span><span><b>Сүүлийн гүйлгээ</b><small>Backend хуулгын мэдээлэл</small></span><Link href="/transactions" aria-label="Гүйлгээний хуулга"><ArrowRight size={15} /></Link></div><strong>{visibleTransactions.length} <small>гүйлгээ</small></strong><small>{statementMessage || (user && account ? "Шинэчилсэн дансны хуулга" : "Хуулга харахын тулд нэвтэрнэ үү")}</small></section></div></main><RightSidebar active="home" /></div>{notice && <div className="bank-toast" role="status"><Check size={16} />{notice}<button onClick={() => setNotice("")} aria-label="Мэдэгдлийг хаах"><X size={14} /></button></div>}</div>;
 }
 
 function Breadcrumb() { return <div className="breadcrumb"><Link href="/"><House size={14} />Нүүр хуудас</Link><ChevronRight size={13} /><span>Гүйлгээ</span></div>; }
 
 export function TransactionDashboard() {
-  const { user } = useBankSession();
+  const { user, account: ownAccount, refreshAccount } = useBankSession();
   const [balanceVisible, setBalanceVisible] = useState(true);
   const [kind, setKind] = useState<"other" | "own">("other");
   const [account, setAccount] = useState("");
+  const [amount, setAmount] = useState("");
+  const [description, setDescription] = useState("");
+  const [transferBusy, setTransferBusy] = useState(false);
+  const [savedRecipients, setSavedRecipients] = useState<Array<{ id: number; account_number: string; label: string }>>([]);
   const [savedOpen, setSavedOpen] = useState(true);
   const [notice, setNotice] = useState("");
   const [recipientName, setRecipientName] = useState("");
   const [lookupError, setLookupError] = useState("");
   const [lookupBusy, setLookupBusy] = useState(false);
   useEffect(() => { if (!notice) return; const timer = window.setTimeout(() => setNotice(""), 2600); return () => window.clearTimeout(timer); }, [notice]);
+  useEffect(() => {
+    if (!user) return;
+    void bankPost<typeof savedRecipients>("savedrecipients", { action: "list", account_id: user.account_id })
+      .then((response) => setSavedRecipients(response.data ?? []))
+      .catch(() => setSavedRecipients([]));
+  }, [user]);
   const options = [
     { label: "IBAN лавлах", icon: Search }, { label: "Гадаад гүйлгээ", icon: Globe2 },
     { label: "Гүйлгээний загвар", icon: FileClock }, { label: "Захиалгат шилжүүлэг", icon: CalendarClock },
@@ -177,7 +200,8 @@ export function TransactionDashboard() {
     setLookupBusy(true);
     setLookupError("");
     try {
-      const response = await bankPost<Array<{ account_number: string | number; fullname: string }>>("getusername", { action: "getUserName", account_number: account.trim() });
+      if (!user) throw new Error("Данс шалгахын тулд нэвтэрнэ үү.");
+      const response = await bankPost<Array<{ account_number: string | number; fullname: string }>>("getusername", { action: "getUserName", account_id: user.account_id, account_number: account.trim() });
       setRecipientName(response.data?.[0]?.fullname ?? "");
       if (!response.data?.[0]?.fullname) setLookupError("Энэ дансны эзэмшигч олдсонгүй.");
     } catch (error) {
@@ -185,6 +209,40 @@ export function TransactionDashboard() {
       setLookupError(error instanceof Error ? error.message : "Данс шалгаж чадсангүй.");
     } finally { setLookupBusy(false); }
   };
+  const saveRecipient = async () => {
+    if (!user || !recipientName || !account.trim()) return;
+    try {
+      const response = await bankPost<typeof savedRecipients>("savedrecipients", {
+        action: "add", account_id: user.account_id, account_number: account.trim(), label: recipientName,
+      });
+      setSavedRecipients((rows) => [...rows.filter((row) => row.account_number !== account.trim()), ...(response.data ?? [])]);
+      setNotice("Хүлээн авагчийг хадгаллаа.");
+    } catch (error) { setLookupError(error instanceof Error ? error.message : "Хүлээн авагч хадгалж чадсангүй."); }
+  };
+  const removeRecipient = async (id: number) => {
+    if (!user) return;
+    try {
+      await bankPost("savedrecipients", { action: "delete", account_id: user.account_id, id });
+      setSavedRecipients((rows) => rows.filter((row) => row.id !== id));
+      setNotice("Хадгалсан хүлээн авагчийг устгалаа.");
+    } catch (error) { setLookupError(error instanceof Error ? error.message : "Хүлээн авагч устгаж чадсангүй."); }
+  };
+  const submitTransfer = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!user || !ownAccount) { setLookupError("Шилжүүлэг хийхийн тулд нэвтэрч дансаа холбоно уу."); return; }
+    setTransferBusy(true); setLookupError("");
+    try {
+      const response = await bankPost<Array<{ transaction_id: number; recipient_name: string }>>("transaction", {
+        action: "transfer", account_id: user.account_id, account_number: ownAccount.account_number,
+        recipient_account_number: account.trim(), amount, description: description.trim(),
+      });
+      await refreshAccount();
+      setNotice(`Шилжүүлэг амжилттай. ${response.data?.[0]?.recipient_name ?? "Хүлээн авагч"} руу илгээлээ.`);
+      setAmount(""); setDescription("");
+    } catch (error) { setLookupError(error instanceof Error ? error.message : "Шилжүүлэг амжилтгүй."); }
+    finally { setTransferBusy(false); }
+  };
+  const visibleSavedRecipients = user ? savedRecipients : [];
   return (
     <div className="bank-app">
       <Header active="transaction" onNotice={setNotice} />
@@ -194,21 +252,23 @@ export function TransactionDashboard() {
           <Breadcrumb /><SecurityBanner />
           <section className="transfer-panel">
             <div className="transfer-top"><Link href="/" className="back-button" aria-label="Буцах"><ArrowLeft size={18} /></Link><div><span className="eyebrow">ШИЛЖҮҮЛЭГ</span><h1>Гүйлгээ</h1></div></div>
-            <div className="transfer-tabs"><button className={kind === "other" ? "active" : ""} onClick={() => setKind("other")}>Бусад руу</button><button className={kind === "own" ? "active" : ""} onClick={() => setKind("own")}>Өөрийн данс руу</button></div>
+            <div className="transfer-tabs"><button className={kind === "other" ? "active" : ""} onClick={() => setKind("other")}>Бусад руу</button><button className={kind === "own" ? "active" : ""} onClick={() => setKind("own")} disabled title="Одоогоор нэг харилцах данстай.">Өөрийн данс руу</button></div>
             <label className="account-input-label" htmlFor="recipient-account">{kind === "own" ? "Өөрийн данс" : "Хүлээн авагчийн дансны дугаар"}</label>
             <div className="account-input"><Landmark size={18} /><input id="recipient-account" value={account} onChange={(event) => { setAccount(event.target.value); setRecipientName(""); setLookupError(""); }} placeholder="Дансны дугаар" autoComplete="off" /><button onClick={() => void lookupRecipient()} disabled={lookupBusy} aria-label="Данс шалгах"><Search size={16} /></button></div>
             {recipientName && <p className="api-result">Хүлээн авагч: <b>{recipientName}</b></p>}
             {lookupError && <p className="api-error" role="alert">{lookupError}</p>}
             <button className="lookup-button" onClick={() => void lookupRecipient()} disabled={lookupBusy || kind === "own"}>{lookupBusy ? "Шалгаж байна…" : "Дансны эзэмшигч шалгах"}</button>
-            <div className="transfer-fields"><label>Дүн<input type="number" min="1" step="1" placeholder="0 ₮" /></label><label>Гүйлгээний утга<input type="text" maxLength={120} placeholder="Гүйлгээний утга" /></label></div>
-            <p className="api-warning">Гүйлгээ хийх backend endpoint одоогоор хэрэгжээгүй. Мөнгө шилжүүлэхийг энэ хэсэгт илгээхгүй.</p>
-            <button className="transfer-submit-disabled" disabled title="Backend transaction API хараахан байхгүй"><Send size={16} />Мөнгө шилжүүлэх боломжгүй</button>
-            <div className="transfer-saved"><button className="transfer-saved-heading" onClick={() => setSavedOpen(!savedOpen)} aria-expanded={savedOpen}><span><span className="saved-title-icon"><CalendarClock size={16} /></span><b>Тогтмол гүйлгээ</b><small>API холболт</small></span><ChevronDown size={16} className={savedOpen ? "rotate-icon" : ""} /></button>{savedOpen && <p className="bank-empty">Хүлээн авагчийн жагсаалт хадгалах endpoint backend-д байхгүй.</p>}</div>
+            <form className="transfer-submit-form" onSubmit={submitTransfer}>
+              <div className="transfer-fields"><label>Дүн<input type="number" min="0.01" step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="0 ₮" required /></label><label>Гүйлгээний утга<input type="text" maxLength={240} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Гүйлгээний утга" /></label></div>
+              <button className="transfer-submit-disabled" type="submit" disabled={transferBusy || !user || !recipientName}><Send size={16} />{transferBusy ? "Шилжүүлж байна…" : "Мөнгө шилжүүлэх"}</button>
+            </form>
+            {recipientName && <button className="lookup-button" onClick={() => void saveRecipient()}>Хүлээн авагч хадгалах</button>}
+            <div className="transfer-saved"><button className="transfer-saved-heading" onClick={() => setSavedOpen(!savedOpen)} aria-expanded={savedOpen}><span><span className="saved-title-icon"><CalendarClock size={16} /></span><b>Хадгалсан хүлээн авагч</b><small>{visibleSavedRecipients.length} данс</small></span><ChevronDown size={16} className={savedOpen ? "rotate-icon" : ""} /></button>{savedOpen && (visibleSavedRecipients.length ? visibleSavedRecipients.map((row) => <div className="saved-recipient-entry" key={row.id}><button className="saved-recipient-row" onClick={() => { setAccount(row.account_number); setRecipientName(row.label); setLookupError(""); }}><span>{row.label}</span><small>{row.account_number}</small></button><button className="saved-recipient-delete" aria-label={`${row.label} устгах`} title="Хадгалсан хүлээн авагч устгах" onClick={() => void removeRecipient(row.id)}><X size={13} /></button></div>) : <p className="bank-empty">Хүлээн авагчийн дансаа шалгаад хадгалах боломжтой.</p>)}</div>
             <div className="transaction-options">{options.map(({ label, icon: Icon }) => <button key={label} onClick={() => setNotice(`${label}: энэ үйлчилгээний backend endpoint байхгүй.`)}><span><Icon size={17} />{label}</span><ArrowRight size={15} /></button>)}</div>
-            {!user && <p className="api-warning"><Link href="/login">Нэвтэрч</Link байж дансны мэдээллээ шалгана уу.</p>}
+            {!user && <p className="api-warning"><Link href="/login">Нэвтэрч</Link> байж дансны мэдээллээ шалгана уу.</p>}
           </section>
         </main>
-        <RightSidebar active="transaction" onNotice={setNotice} />
+        <RightSidebar active="transaction" />
       </div>
       {notice && <div className="bank-toast" role="status"><Check size={16} />{notice}<button onClick={() => setNotice("")} aria-label="Мэдэгдлийг хаах"><X size={14} /></button></div>}
     </div>
