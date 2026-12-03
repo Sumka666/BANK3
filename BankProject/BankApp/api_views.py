@@ -53,6 +53,21 @@ def account_data(account):
             "account_token": account.account_token}
 
 
+def ensure_bank_account(user):
+    opening_balance = Decimal(getattr(settings, "BANK_DEMO_OPENING_BALANCE", "0.00")) if settings.DEBUG else Decimal("0.00")
+    try:
+        with transaction.atomic():
+            account, created = Account.objects.get_or_create(account=user, defaults={"balance": opening_balance})
+            if created and opening_balance > 0:
+                Transaction.objects.create(account=account, amount=opening_balance, currency=account.currency,
+                    transaction_type="opening_balance", status="completed", description="Demo дансны эхний үлдэгдэл",
+                    balance=opening_balance)
+        return account
+    except IntegrityError:
+        # If concurrent requests created the same one-to-one account, return that row.
+        return Account.objects.get(account=user)
+
+
 def transaction_data(item):
     return {"transaction_id": item.pk, "account_id": item.account_id,
             "default_account_id": item.account.account_number,
@@ -132,12 +147,7 @@ def dt_register(request):
         with transaction.atomic():
             user = User.objects.create(email=email, firstname=str(data["firstname"]).strip(),
                                        lastname=str(data["lastname"]).strip(), passwordhash=digest)
-            opening_balance = Decimal(getattr(settings, "BANK_DEMO_OPENING_BALANCE", "0.00")) if settings.DEBUG else Decimal("0.00")
-            account = Account.objects.create(account=user, balance=opening_balance)
-            if opening_balance > 0:
-                Transaction.objects.create(account=account, amount=opening_balance, currency=account.currency,
-                    transaction_type="opening_balance", status="completed", description="Demo дансны эхний үлдэгдэл",
-                    balance=opening_balance)
+            account = ensure_bank_account(user)
         return reply(request, data=[{**account_data(account), "account_token": account.account_token}], action=action)
     except Exception as exc:
         return db_error(request, action, exc)
@@ -153,6 +163,10 @@ def dt_login(request):
     user = User.objects.filter(email=str(data["email"]).strip().lower()).first()
     if not user or user.status != "active" or not check_client_password(user, str(data["passwordhash"])):
         return fail(request, 1007, "И-мэйл эсвэл нууц үг буруу байна.", action, 401)
+    try:
+        ensure_bank_account(user)
+    except Exception as exc:
+        return db_error(request, action, exc)
     raw_token = secrets.token_urlsafe(40)
     BankSession.objects.create(user=user, token_hash=hashlib.sha256(raw_token.encode("utf-8")).hexdigest(),
                                expires_at=timezone.now() + timedelta(days=30))
@@ -180,8 +194,12 @@ def dt_account(request):
         return fail(request, 1003, "Дансны хүсэлт буруу байна.", action)
     _, auth_error = authenticated_user(request, data["account_id"], action)
     if auth_error: return auth_error
-    account = Account.objects.filter(account_id=data["account_id"]).first()
-    if not account: return fail(request, 1004, "Данс олдсонгүй.", action, 404)
+    user = User.objects.filter(pk=data["account_id"]).first()
+    if not user: return fail(request, 1004, "Хэрэглэгч олдсонгүй.", action, 404)
+    try:
+        account = ensure_bank_account(user)
+    except Exception as exc:
+        return db_error(request, action, exc)
     return reply(request, data=[account_data(account)], action=action)
 
 
@@ -274,8 +292,8 @@ def dt_transaction(request):
             if sender.pk == receiver.pk: return fail(request, 1005, "Өөрийн данс руу шилжүүлэх боломжгүй.", action)
             if sender.currency != receiver.currency: return fail(request, 1005, "Өөр валютын данс руу одоогоор шилжүүлэх боломжгүй.", action)
             if sender.balance < amount: return fail(request, 1005, "Дансны үлдэгдэл хүрэлцэхгүй байна.", action)
-            daily_limit = Decimal(getattr(settings, "BANK_DAILY_TRANSFER_LIMIT", "1000000.00"))
-            used_today = Transaction.objects.filter(account=sender, transaction_type="transfer_out",
+            daily_limit = Decimal(getattr(settings, "BANK_DAILY_TRANSFER_LIMIT", "100000000.00"))
+            used_today = Transaction.objects.filter(account=sender, transaction_type__in=("transfer_out", "qr_payment_out"),
                 created_at__date=timezone.localdate()).aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
             if used_today + amount > daily_limit:
                 return fail(request, 1005, f"Өдрийн {daily_limit:,.0f} ₮ шилжүүлгийн лимит хэтэрлээ.", action)
@@ -426,10 +444,69 @@ def dt_qr(request):
     data, error = method_post(request, "createQR")
     if error: return error
     action = data.get("action", "createQR")
+    if action in {"getQRDetails", "payQR"}:
+        if not required(data, "account_id", "qr_id"):
+            return fail(request, 1003, "Данс болон QR нэхэмжлэлийн дугаар шаардлагатай.", action)
+        user, auth_error = authenticated_user(request, data["account_id"], action)
+        if auth_error: return auth_error
+        try:
+            qr_id = int(data["qr_id"])
+        except (TypeError, ValueError):
+            return fail(request, 1003, "QR нэхэмжлэлийн дугаар буруу байна.", action)
+        if action == "getQRDetails":
+            invoice = QRCode.objects.select_related("account", "account__account").filter(pk=qr_id).first()
+            if not invoice: return fail(request, 1004, "QR нэхэмжлэл олдсонгүй.", action, 404)
+            return reply(request, data=[{"qr_id": invoice.pk, "amount": str(invoice.amount),
+                "description": invoice.description, "account_number": invoice.account.account_number,
+                "recipient_name": f"{invoice.account.account.firstname} {invoice.account.account.lastname}",
+                "currency": invoice.account.currency, "is_paid": invoice.is_paid,
+                "created_at": invoice.created_at.isoformat()}], action=action)
+        if not required(data, "account_number"):
+            return fail(request, 1003, "Төлбөр хийх дансаа сонгоно уу.", action)
+        try:
+            with transaction.atomic():
+                invoice = QRCode.objects.select_for_update().select_related("account").filter(pk=qr_id).first()
+                if not invoice: return fail(request, 1004, "QR нэхэмжлэл олдсонгүй.", action, 404)
+                if invoice.is_paid: return fail(request, 1005, "Энэ QR нэхэмжлэл аль хэдийн төлөгдсөн байна.", action)
+                accounts = list(Account.objects.select_for_update().filter(
+                    Q(account_id=user.pk, account_number=str(data["account_number"])) |
+                    Q(account_id=invoice.account_id)
+                ).order_by("account_number"))
+                payer = next((item for item in accounts if item.account_id == user.pk), None)
+                receiver = next((item for item in accounts if item.account_id == invoice.account_id), None)
+                if not payer: return fail(request, 1004, "Төлбөр төлөх данс олдсонгүй.", action, 404)
+                if payer.pk == receiver.pk: return fail(request, 1005, "Өөрийн үүсгэсэн нэхэмжлэлийг төлөх боломжгүй.", action)
+                if payer.currency != receiver.currency: return fail(request, 1005, "Өөр валютын дансаар төлөх боломжгүй.", action)
+                amount = invoice.amount
+                if payer.balance < amount: return fail(request, 1005, "Дансны үлдэгдэл хүрэлцэхгүй байна.", action)
+                daily_limit = Decimal(getattr(settings, "BANK_DAILY_TRANSFER_LIMIT", "100000000.00"))
+                used_today = Transaction.objects.filter(account=payer, transaction_type__in=("transfer_out", "qr_payment_out"),
+                    created_at__date=timezone.localdate()).aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
+                if used_today + amount > daily_limit:
+                    return fail(request, 1005, f"Өдрийн {daily_limit:,.0f} ₮ шилжүүлгийн лимит хэтэрлээ.", action)
+                payer.balance -= amount
+                receiver.balance += amount
+                payer.save(update_fields=["balance"])
+                receiver.save(update_fields=["balance"])
+                description = invoice.description or f"QR нэхэмжлэл #{invoice.pk}"
+                debit = Transaction.objects.create(account=payer, counterparty_account_number=receiver.account_number,
+                    amount=amount, currency=payer.currency, transaction_type="qr_payment_out", status="completed",
+                    description=description[:240], balance=payer.balance)
+                Transaction.objects.create(account=receiver, counterparty_account_number=payer.account_number,
+                    amount=amount, currency=receiver.currency, transaction_type="qr_payment_in", status="completed",
+                    description=description[:240], balance=receiver.balance)
+                invoice.is_paid = True
+                invoice.paid_at = timezone.now()
+                invoice.save(update_fields=["is_paid", "paid_at"])
+            return reply(request, data=[{**transaction_data(debit), "recipient_name": f"{receiver.account.firstname} {receiver.account.lastname}",
+                "qr_id": invoice.pk}], action=action)
+        except Exception as exc:
+            return db_error(request, action, exc)
     if not required(data, "account_id", "account_token", "amount"):
         return fail(request, 1003, "Нэвтрэх мэдээлэл, дансны токен, дүнг оруулна уу.", action)
     try:
-        amount = Decimal(str(data["amount"])).quantize(Decimal("0.01"))
+        raw_amount = Decimal(str(data["amount"]))
+        amount = raw_amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     except (InvalidOperation, ValueError):
         return fail(request, 1003, "Дүн буруу байна.", action)
     account = Account.objects.filter(account_token=data["account_token"]).first()
@@ -438,18 +515,24 @@ def dt_qr(request):
     if auth_error: return auth_error
     if account.account_id != owner.pk:
         return fail(request, 1007, "Энэ дансанд QR үүсгэх эрхгүй байна.", action, 403)
-    if amount <= 0: return fail(request, 1003, "Дүн 0-ээс их байна.", action)
-    description = str(data.get("description", ""))[:240]
-    qr_text = f"account={account.account_number}&amount={amount}&description={description}"
+    if amount <= 0 or amount != raw_amount: return fail(request, 1003, "Дүн эерэг бөгөөд хоёр орны нарийвчлалтай байна.", action)
+    description = str(data.get("description", "")).strip()[:240]
     try:
         import qrcode
+        qr = QRCode.objects.create(account=account, amount=amount, description=description,
+                                   qr_text="", is_paid=False, paid_at=None)
+        qr_text = f"bank3://pay/{qr.pk}"
+        qr.qr_text = qr_text
+        qr.save(update_fields=["qr_text"])
         image = qrcode.make(qr_text)
         buffer = BytesIO()
         image.save(buffer, format="PNG")
         encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
     except ImportError:
         return fail(request, 1006, "QR зураг үүсгэх сан суулгагдаагүй байна.", action, 503)
-    qr = QRCode.objects.create(account=account, amount=amount, description=description, qr_text=qr_text)
+    except Exception as exc:
+        if "qr" in locals(): qr.delete()
+        return db_error(request, action, exc)
     return reply(request, data=[{"qr_id": qr.pk, "qrtext": qr_text, "qr_image": encoded}], action=action)
 
 
@@ -486,8 +569,8 @@ def dt_daily_limit(request):
     if auth_error: return auth_error
     account = Account.objects.filter(account=user).first()
     if not account: return fail(request, 1004, "Данс олдсонгүй.", action, 404)
-    limit = Decimal(getattr(settings, "BANK_DAILY_TRANSFER_LIMIT", "1000000.00"))
-    used = Transaction.objects.filter(account=account, transaction_type="transfer_out",
+    limit = Decimal(getattr(settings, "BANK_DAILY_TRANSFER_LIMIT", "100000000.00"))
+    used = Transaction.objects.filter(account=account, transaction_type__in=("transfer_out", "qr_payment_out"),
         created_at__date=timezone.localdate()).aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
     remaining = max(limit - used, Decimal("0.00"))
     return reply(request, data=[{"limit": str(limit), "used": str(used), "remaining": str(remaining), "currency": account.currency}], action=action)

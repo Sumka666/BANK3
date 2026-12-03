@@ -8,7 +8,7 @@ import { bankPost, passwordDigest } from "@/lib/bank-api";
 import { useBankSession } from "@/components/bank-session";
 
 function AuthFrame({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
-  return <main className="bank-auth-page"><Link href="/" className="bank-auth-logo"><BankMark /> Голомт банк</Link><section className="bank-content-card"><div className="bank-page-heading"><h1>{title}</h1><p>{subtitle}</p></div>{children}</section></main>;
+  return <main className="bank-auth-page"><Link href="/" className="bank-auth-logo"><BankMark /> Bank3</Link><section className="bank-content-card"><div className="bank-page-heading"><h1>{title}</h1><p>{subtitle}</p></div>{children}</section></main>;
 }
 
 export function LoginPage() {

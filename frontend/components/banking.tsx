@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import {
   Activity, ArrowDownUp, ArrowLeft, ArrowRight, Bell,
@@ -13,7 +14,7 @@ import { BankApiError, bankPost, type BankAccount, type BankTransaction } from "
 import { useBankSession } from "@/components/bank-session";
 
 export function BankMark({ small = false }: { small?: boolean }) {
-  return <span className={`bank-mark${small ? " bank-mark-small" : ""}`} aria-hidden="true"><span>G</span></span>;
+  return <span className={`bank-mark${small ? " bank-mark-small" : ""}`} aria-hidden="true"><span>B3</span></span>;
 }
 
 function Header({ active, onNotice }: { active: "home" | "transaction"; onNotice: (message: string) => void }) {
@@ -29,7 +30,7 @@ function Header({ active, onNotice }: { active: "home" | "transaction"; onNotice
   return (
     <header className="bank-header">
       <div className="bank-header-inner">
-        <Link href="/" className="golomt-brand" aria-label="Голомт банк нүүр хуудас"><BankMark /><span>ГОЛОМТ<small>БАНК</small></span></Link>
+        <Link href="/" className="bank3-brand" aria-label="Bank3 нүүр хуудас"><BankMark /><span>Bank3<small>ИНТЕРНЭТ БАНК</small></span></Link>
         <nav className="bank-nav" aria-label="Үндсэн цэс">
           <Link href="/" className={active === "home" ? "is-active" : ""}><House size={16} />Нүүр хуудас</Link>
           <Link href="/transaction" className={active === "transaction" ? "is-active" : ""}><ArrowDownUp size={16} />Төлбөр</Link>
@@ -87,11 +88,11 @@ function LeftSidebar({ balanceVisible, setBalanceVisible, onNotice }: { balanceV
 }
 
 function SecurityBanner() {
-  return <div className="security-banner"><span className="security-icon"><ShieldCheck size={17} /></span><p><b>Аюулгүй байдлын сануулга</b><span>Шилжүүлгийн өдрийн лимит <strong>1,000,000₮</strong>.</span></p><button aria-label="Сануулах мэдээлэл" title="Аюулгүй байдлын мэдээлэл"><CircleHelp size={16} /></button></div>;
+  return <div className="security-banner"><span className="security-icon"><ShieldCheck size={17} /></span><p><b>Аюулгүй байдлын сануулга</b><span>Шилжүүлгийн өдрийн лимит <strong>100,000,000₮</strong>.</span></p><button aria-label="Сануулах мэдээлэл" title="Аюулгүй байдлын мэдээлэл"><CircleHelp size={16} /></button></div>;
 }
 
 function ShortcutCards() {
-  return <div className="shortcut-grid"><Link href="/transactions"><span className="shortcut-symbol lilac"><FileText size={19} /></span><span><b>Дансны хуулга</b><small>Орлого, зарлагаа харах</small></span><ArrowRight size={15} /></Link><button disabled title="Үүрэн холбооны үйлчилгээ үзүүлэгчийн API холбогдоогүй"><span className="shortcut-symbol amber"><Smartphone size={19} /></span><span><b>Нэгж, дата</b><small>Үйлчилгээ үзүүлэгч холбогдоогүй</small></span><ArrowRight size={15} /></button><Link href="/support"><span className="shortcut-symbol teal"><Headphones size={19} /></span><span><b>Тусламж</b><small>Хүсэлт илгээх</small></span><ArrowRight size={15} /></Link><Link href="/qr"><span className="shortcut-symbol lilac"><QrCode size={19} /></span><span><b>QR нэхэмжлэх</b><small>Төлбөрийн QR үүсгэх</small></span><ArrowRight size={15} /></Link></div>;
+  return <div className="shortcut-grid"><Link href="/transactions"><span className="shortcut-symbol lilac"><FileText size={19} /></span><span><b>Дансны хуулга</b><small>Орлого, зарлагаа харах</small></span><ArrowRight size={15} /></Link><button disabled title="Үүрэн холбооны үйлчилгээ үзүүлэгчийн API холбогдоогүй"><span className="shortcut-symbol amber"><Smartphone size={19} /></span><span><b>Нэгж, дата</b><small>Үйлчилгээ үзүүлэгч холбогдоогүй</small></span><ArrowRight size={15} /></button><Link href="/support"><span className="shortcut-symbol teal"><Headphones size={19} /></span><span><b>Тусламж</b><small>Хүсэлт илгээх</small></span><ArrowRight size={15} /></Link><Link href="/qr"><span className="shortcut-symbol lilac"><QrCode size={19} /></span><span><b>Нэхэмжлэх QR</b><small>QR код үүсгэх</small></span><ArrowRight size={15} /></Link><Link href="/qpay"><span className="shortcut-symbol teal"><QrCode size={19} /></span><span><b>QPay төлбөр</b><small>QR уншуулж төлөх</small></span><ArrowRight size={15} /></Link></div>;
 }
 
 function SavedRecipients() {
@@ -171,6 +172,7 @@ export function HomeDashboard() {
 function Breadcrumb() { return <div className="breadcrumb"><Link href="/"><House size={14} />Нүүр хуудас</Link><ChevronRight size={13} /><span>Гүйлгээ</span></div>; }
 
 export function TransactionDashboard() {
+  const router = useRouter();
   const { user, account: ownAccount, refreshAccount } = useBankSession();
   const [balanceVisible, setBalanceVisible] = useState(true);
   const [kind, setKind] = useState<"other" | "own">("other");
@@ -184,7 +186,13 @@ export function TransactionDashboard() {
   const [recipientName, setRecipientName] = useState("");
   const [lookupError, setLookupError] = useState("");
   const [lookupBusy, setLookupBusy] = useState(false);
+  const [transferSuccess, setTransferSuccess] = useState<{ recipient: string; amount: string; transactionId: number | null } | null>(null);
   useEffect(() => { if (!notice) return; const timer = window.setTimeout(() => setNotice(""), 2600); return () => window.clearTimeout(timer); }, [notice]);
+  useEffect(() => {
+    if (!transferSuccess) return;
+    const timer = window.setTimeout(() => router.replace("/"), 5000);
+    return () => window.clearTimeout(timer);
+  }, [transferSuccess, router]);
   useEffect(() => {
     if (!user) return;
     void bankPost<typeof savedRecipients>("savedrecipients", { action: "list", account_id: user.account_id })
@@ -236,8 +244,12 @@ export function TransactionDashboard() {
         action: "transfer", account_id: user.account_id, account_number: ownAccount.account_number,
         recipient_account_number: account.trim(), amount, description: description.trim(),
       });
-      await refreshAccount();
-      setNotice(`Шилжүүлэг амжилттай. ${response.data?.[0]?.recipient_name ?? "Хүлээн авагч"} руу илгээлээ.`);
+      void refreshAccount().catch(() => undefined);
+      setTransferSuccess({
+        recipient: response.data?.[0]?.recipient_name ?? (recipientName || "Хүлээн авагч"),
+        amount,
+        transactionId: response.data?.[0]?.transaction_id ?? null,
+      });
       setAmount(""); setDescription("");
     } catch (error) { setLookupError(error instanceof Error ? error.message : "Шилжүүлэг амжилтгүй."); }
     finally { setTransferBusy(false); }
@@ -271,6 +283,7 @@ export function TransactionDashboard() {
         <RightSidebar active="transaction" />
       </div>
       {notice && <div className="bank-toast" role="status"><Check size={16} />{notice}<button onClick={() => setNotice("")} aria-label="Мэдэгдлийг хаах"><X size={14} /></button></div>}
+      {transferSuccess && <div className="transfer-success-backdrop"><section className="transfer-success-dialog" role="dialog" aria-modal="true" aria-labelledby="transfer-success-title"><span className="transfer-success-icon"><Check size={25} /></span><h2 id="transfer-success-title">Шилжүүлэг амжилттай</h2><p>{Number(transferSuccess.amount).toLocaleString("mn-MN")} ₮ шилжүүллээ.</p><dl><div><dt>Хүлээн авагч</dt><dd>{transferSuccess.recipient}</dd></div>{transferSuccess.transactionId !== null && <div><dt>Гүйлгээний дугаар</dt><dd>{transferSuccess.transactionId}</dd></div>}</dl><button onClick={() => router.replace("/")}>Нүүр хуудас руу буцах</button><small>5 секундын дараа нүүр хуудас нээгдэнэ.</small></section></div>}
     </div>
   );
 }

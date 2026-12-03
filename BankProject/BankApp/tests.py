@@ -39,6 +39,15 @@ class BankApiTests(TestCase):
         self.assertEqual(lookup.status_code, 200)
         self.assertEqual(lookup.json()["data"][0]["fullname"], "One Test")
 
+    def test_register_accepts_post_without_trailing_slash(self):
+        password_digest = hashlib.sha256("test-password-123".encode()).hexdigest()
+        response = self.post_json("/api/register", {
+            "action": "register", "email": "no-slash@example.com", "firstname": "NoSlash",
+            "lastname": "Test", "passwordhash": password_digest,
+        })
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["dataSize"], 1)
+
     def test_transfer_updates_both_accounts_and_statements(self):
         sender_id, sender_token, _ = self.register_and_login("sender@example.com", "Sender")
         receiver_id, receiver_token, _ = self.register_and_login("receiver@example.com", "Receiver")
@@ -76,6 +85,14 @@ class BankApiTests(TestCase):
         sender.refresh_from_db(); receiver.refresh_from_db()
         self.assertEqual(str(sender.balance), "1000000.00")
         self.assertEqual(str(receiver.balance), "1000000.00")
+
+    def test_missing_legacy_account_is_created_on_account_lookup(self):
+        user_id, token, _ = self.register_and_login("legacy@example.com", "Legacy")
+        Account.objects.filter(account_id=user_id).delete()
+        response = self.post_json("/api/account/", {"action": "getAccountNumber", "account_id": user_id}, token)
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["data"][0]["account_id"], user_id)
+        self.assertTrue(Account.objects.filter(account_id=user_id).exists())
 
     def test_saved_recipient_and_password_reset_flow(self):
         owner_id, token, _ = self.register_and_login("owner@example.com", "Owner")

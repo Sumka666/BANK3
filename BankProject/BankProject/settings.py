@@ -137,7 +137,7 @@ EMAIL_BACKEND = os.environ.get('BANK_EMAIL_BACKEND',
                               else 'django.core.mail.backends.smtp.EmailBackend')
 DEFAULT_FROM_EMAIL = os.environ.get('BANK_FROM_EMAIL', 'noreply@bank.local')
 BANK_DEMO_OPENING_BALANCE = os.environ.get('BANK_DEMO_OPENING_BALANCE', '1000000.00')
-BANK_DAILY_TRANSFER_LIMIT = os.environ.get('BANK_DAILY_TRANSFER_LIMIT', '1000000.00')
+BANK_DAILY_TRANSFER_LIMIT = os.environ.get('BANK_DAILY_TRANSFER_LIMIT', '100000000.00')
 EMAIL_HOST = os.environ.get('BANK_EMAIL_HOST', '')
 EMAIL_PORT = int(os.environ.get('BANK_EMAIL_PORT', '587'))
 EMAIL_HOST_USER = os.environ.get('BANK_EMAIL_USER', '')

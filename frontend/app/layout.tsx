@@ -4,8 +4,8 @@ import "./banking.css";
 import { BankSessionProvider } from "@/components/bank-session";
 
 export const metadata: Metadata = {
-  title: "Голомт банк | Интернэт банк",
-  description: "Голомт банкны интернэт банкны үйлчилгээ",
+  title: "Bank3 | Интернэт банк",
+  description: "Bank3 интернэт банкны үйлчилгээ",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
