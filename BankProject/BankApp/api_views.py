@@ -445,33 +445,28 @@ def dt_qr(request):
     if error: return error
     action = data.get("action", "createQR")
     if action in {"getQRDetails", "payQR"}:
-        if not required(data, "account_id", "qr_id"):
-            return fail(request, 1003, "Данс болон QR нэхэмжлэлийн дугаар шаардлагатай.", action)
+        if not required(data, "account_id", "qr_token"):
+            return fail(request, 1003, "Данс болон QR нэхэмжлэлийн token шаардлагатай.", action)
         user, auth_error = authenticated_user(request, data["account_id"], action)
         if auth_error: return auth_error
-        try:
-            qr_id = int(data["qr_id"])
-        except (TypeError, ValueError):
-            return fail(request, 1003, "QR нэхэмжлэлийн дугаар буруу байна.", action)
+        qr_token_hash = hashlib.sha256(str(data["qr_token"]).encode("utf-8")).hexdigest()
         if action == "getQRDetails":
-            invoice = QRCode.objects.select_related("account", "account__account").filter(pk=qr_id).first()
+            invoice = QRCode.objects.select_related("account", "account__account").filter(token_hash=qr_token_hash).first()
             if not invoice: return fail(request, 1004, "QR нэхэмжлэл олдсонгүй.", action, 404)
-            return reply(request, data=[{"qr_id": invoice.pk, "amount": str(invoice.amount),
-                "description": invoice.description, "account_number": invoice.account.account_number,
+            return reply(request, data=[{"invoice_id": invoice.pk, "qr_token": data["qr_token"], "amount": str(invoice.amount),
+                "description": invoice.description,
                 "recipient_name": f"{invoice.account.account.firstname} {invoice.account.account.lastname}",
                 "currency": invoice.account.currency, "is_paid": invoice.is_paid,
+                "can_pay": invoice.account.account_id != user.pk,
                 "created_at": invoice.created_at.isoformat()}], action=action)
-        if not required(data, "account_number"):
-            return fail(request, 1003, "Төлбөр хийх дансаа сонгоно уу.", action)
         try:
             with transaction.atomic():
-                invoice = QRCode.objects.select_for_update().select_related("account").filter(pk=qr_id).first()
+                invoice = QRCode.objects.select_for_update().select_related("account").filter(token_hash=qr_token_hash).first()
                 if not invoice: return fail(request, 1004, "QR нэхэмжлэл олдсонгүй.", action, 404)
                 if invoice.is_paid: return fail(request, 1005, "Энэ QR нэхэмжлэл аль хэдийн төлөгдсөн байна.", action)
                 accounts = list(Account.objects.select_for_update().filter(
-                    Q(account_id=user.pk, account_number=str(data["account_number"])) |
-                    Q(account_id=invoice.account_id)
-                ).order_by("account_number"))
+                    account_id__in=(user.pk, invoice.account_id)
+                ).order_by("account_id"))
                 payer = next((item for item in accounts if item.account_id == user.pk), None)
                 receiver = next((item for item in accounts if item.account_id == invoice.account_id), None)
                 if not payer: return fail(request, 1004, "Төлбөр төлөх данс олдсонгүй.", action, 404)
@@ -519,11 +514,11 @@ def dt_qr(request):
     description = str(data.get("description", "")).strip()[:240]
     try:
         import qrcode
+        qr_token = secrets.token_urlsafe(32)
+        token_hash = hashlib.sha256(qr_token.encode("utf-8")).hexdigest()
         qr = QRCode.objects.create(account=account, amount=amount, description=description,
-                                   qr_text="", is_paid=False, paid_at=None)
-        qr_text = f"bank3://pay/{qr.pk}"
-        qr.qr_text = qr_text
-        qr.save(update_fields=["qr_text"])
+                                   qr_text="", token_hash=token_hash, is_paid=False, paid_at=None)
+        qr_text = f"bank3://invoice/{qr_token}"
         image = qrcode.make(qr_text)
         buffer = BytesIO()
         image.save(buffer, format="PNG")
@@ -533,7 +528,11 @@ def dt_qr(request):
     except Exception as exc:
         if "qr" in locals(): qr.delete()
         return db_error(request, action, exc)
-    return reply(request, data=[{"qr_id": qr.pk, "qrtext": qr_text, "qr_image": encoded}], action=action)
+    return reply(request, data=[{"invoice_id": qr.pk, "qr_token": qr_token,
+        "amount": str(qr.amount), "description": qr.description,
+        "recipient_name": f"{owner.firstname} {owner.lastname}", "currency": account.currency,
+        "is_paid": qr.is_paid, "created_at": qr.created_at.isoformat(),
+        "qrtext": qr_text, "qr_image": encoded}], action=action)
 
 
 @csrf_exempt

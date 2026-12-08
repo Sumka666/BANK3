@@ -110,10 +110,10 @@ function ProfileEditor({ user, account, setUser, logout }: ReturnType<typeof use
   </BankPageFrame>;
 }
 
-type QRInvoice = { qr_id: number; amount: string; description: string; account_number: string; recipient_name: string; currency: string; is_paid: boolean };
-function qrInvoiceId(value: string) {
-  const match = value.trim().match(/(?:bank3:\/\/pay\/|[?&]qr_id=)(\d+)/i);
-  return match ? Number(match[1]) : null;
+type QRInvoice = { invoice_id: number; qr_token: string; amount: string; description: string; recipient_name: string; currency: string; is_paid: boolean; can_pay: boolean };
+function qrInvoiceToken(value: string) {
+  const match = value.trim().match(/(?:bank3:\/\/invoice\/|[?&]qr_token=)([A-Za-z0-9_-]+)/i);
+  return match ? match[1] : null;
 }
 
 export function QRDashboard({ qpayOnly = false }: { qpayOnly?: boolean }) {
@@ -137,22 +137,22 @@ export function QRDashboard({ qpayOnly = false }: { qpayOnly?: boolean }) {
     if (!user || !account?.account_token) { setMessage("Нэвтэрч дансны мэдээллээ ачаална уу."); return; }
     setBusy(true); setMessage("");
     try {
-      const response = await bankPost<Array<{ qr_id: number; qrtext: string; qr_image: string }>>("qr", {
+      const response = await bankPost<Array<{ invoice_id: number; qr_token: string; qrtext: string; qr_image: string }>>("qr", {
         action: "createQR", account_id: user.account_id, account_token: account.account_token, amount, description,
       });
       setImage(response.data?.[0]?.qr_image ?? "");
-      setCreatedQR(response.data?.[0] ? { id: response.data[0].qr_id, qrText: response.data[0].qrtext } : null);
+      setCreatedQR(response.data?.[0] ? { id: response.data[0].invoice_id, qrText: response.data[0].qrtext } : null);
       if (!response.data?.[0]?.qr_image) setMessage("QR зураг үүссэнгүй.");
     } catch (reason) { setMessage(reason instanceof Error ? reason.message : "QR үүсгэж чадсангүй."); }
     finally { setBusy(false); }
   };
   const inspectInvoice = useCallback(async (rawValue: string) => {
     if (!user) { setMessage("QR төлбөр хийхийн тулд эхлээд нэвтэрнэ үү."); return; }
-    const qrId = qrInvoiceId(rawValue);
-    if (!qrId) { setMessage("Bank3 QR нэхэмжлэл олдсонгүй. QR кодоо шалгана уу."); return; }
+    const qrToken = qrInvoiceToken(rawValue);
+    if (!qrToken) { setMessage("Bank3 QR нэхэмжлэл олдсонгүй. QR кодоо шалгана уу."); return; }
     setBusy(true); setMessage(""); setInvoice(null);
     try {
-      const response = await bankPost<QRInvoice[]>("qr", { action: "getQRDetails", account_id: user.account_id, qr_id: qrId });
+      const response = await bankPost<QRInvoice[]>("qr", { action: "getQRDetails", account_id: user.account_id, qr_token: qrToken });
       const found = response.data?.[0];
       if (!found) throw new Error("QR нэхэмжлэлийн мэдээлэл олдсонгүй.");
       setInvoice(found); setQrValue(rawValue); setMode("pay");
@@ -161,7 +161,7 @@ export function QRDashboard({ qpayOnly = false }: { qpayOnly?: boolean }) {
   }, [user]);
   const processScannedQR = useCallback(async (rawValue: string) => {
     setQrValue(rawValue);
-    if (qrInvoiceId(rawValue)) {
+    if (qrInvoiceToken(rawValue)) {
       setQpayPayload("");
       await inspectInvoice(rawValue);
     } else {
@@ -245,7 +245,7 @@ export function QRDashboard({ qpayOnly = false }: { qpayOnly?: boolean }) {
     if (!user || !account || !invoice) return;
     setBusy(true); setMessage("");
     try {
-      await bankPost("qr", { action: "payQR", account_id: user.account_id, account_number: account.account_number, qr_id: invoice.qr_id });
+      await bankPost("qr", { action: "payQR", account_id: user.account_id, qr_token: invoice.qr_token });
       void refreshAccount().catch(() => undefined);
       setInvoice({ ...invoice, is_paid: true });
       setPaymentSuccess(invoice);
@@ -256,14 +256,14 @@ export function QRDashboard({ qpayOnly = false }: { qpayOnly?: boolean }) {
     {!user ? <section className="bank-content-card"><p className="bank-empty">QR төлбөр хийхийн тулд <Link href="/login">нэвтэрнэ үү</Link>.</p></section> : <section className="bank-content-card qr-page-card">
       {!qpayOnly && <div className="qr-mode-tabs"><button className={mode === "create" ? "active" : ""} onClick={() => { setMode("create"); setMessage(""); }}>Нэхэмжлэл үүсгэх</button><button className={mode === "pay" ? "active" : ""} onClick={() => { setMode("pay"); setMessage(""); }}>QR төлбөр хийх</button></div>}
       {mode === "create" ? <><form className="bank-form" onSubmit={createQR}><label>Дүн (₮)<input type="number" min="0.01" step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} required /></label><label>Тайлбар<input maxLength={240} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Төлбөрийн утга" /></label><button className="bank-primary-button" type="submit" disabled={busy}>{busy ? "Үүсгэж байна…" : "Нэхэмжлэхийн QR үүсгэх"}</button></form>
-        {image && <div className="qr-preview"><Image src={`data:image/png;base64,${image}`} alt="Bank3 төлбөрийн нэхэмжлэлийн QR код" width={240} height={240} unoptimized /><p>{createdQR ? `Нэхэмжлэл #${createdQR.id} · ` : ""}{account?.account_number} данс · {Number(amount).toLocaleString("mn-MN")} ₮</p><small>Bank3 аппын QR төлбөр хэсгээс уншуулж төлнө.</small>{createdQR && <code>{createdQR.qrText}</code>}</div>}</>
+        {image && <div className="qr-preview"><Image src={`data:image/png;base64,${image}`} alt="Bank3 төлбөрийн нэхэмжлэлийн QR код" width={240} height={240} unoptimized /><p>{createdQR ? `Нэхэмжлэл #${createdQR.id} · ` : ""}{Number(amount).toLocaleString("mn-MN")} ₮</p><small>Bank3 аппын QR төлбөр хэсгээс уншуулж төлнө.</small>{createdQR && <code>{createdQR.qrText}</code>}</div>}</>
         : <div className="qr-pay-panel"><button className="lookup-button" onClick={() => { setMessage(""); setScanning(true); }} disabled={scanning || busy}><Camera size={15} />{scanning ? "Камер ажиллаж байна…" : "Камераар QR уншуулах"}</button>{scanning && <video className="qr-camera" ref={videoRef} autoPlay muted playsInline />}
           <section className="qpay-attach-card"><div><strong>QPay QR уншуулах</strong><small>QR кодын зургийг хавсаргаж мэдээллийг уншуулна.</small></div><label className="qpay-image-upload">Зураг хавсаргах<input type="file" accept="image/*" onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; void scanAttachedQR(file); }} disabled={busy} /></label>{qpayPayload && <pre className="qpay-payload">{qpayPayload}</pre>}</section>
-          <label className="qr-code-input">QR холбоос<input value={qrValue} onChange={(event) => setQrValue(event.target.value)} placeholder="bank3://pay/нэхэмжлэлийн-дугаар" /></label><button className="lookup-button" onClick={() => void inspectInvoice(qrValue)} disabled={busy || !qrValue.trim()}>{busy ? "Шалгаж байна…" : "Нэхэмжлэлийн мэдээлэл харах"}</button>
-          {invoice && <article className="qr-invoice-card"><span>Төлбөр хүлээн авагч</span><strong>{invoice.recipient_name}</strong><small>Данс · {invoice.account_number}</small>{invoice.description && <p>{invoice.description}</p>}<b className="qr-invoice-amount">{Number(invoice.amount).toLocaleString("mn-MN")} {invoice.currency}</b><button className="bank-primary-button" onClick={() => void payInvoice()} disabled={busy || invoice.is_paid || !account || String(account.account_number) === invoice.account_number}>{invoice.is_paid ? "Төлөгдсөн" : busy ? "Төлж байна…" : "Төлбөр төлөх"}</button>{account && String(account.account_number) === invoice.account_number && <small>Өөрийн үүсгэсэн нэхэмжлэлд төлбөр хийх боломжгүй.</small>}</article>}</div>}
+          <label className="qr-code-input">QR холбоос<input value={qrValue} onChange={(event) => setQrValue(event.target.value)} placeholder="bank3://invoice/<token>" /></label><button className="lookup-button" onClick={() => void inspectInvoice(qrValue)} disabled={busy || !qrValue.trim()}>{busy ? "Шалгаж байна…" : "Нэхэмжлэлийн мэдээлэл харах"}</button>
+          {invoice && <article className="qr-invoice-card"><span>Төлбөр хүлээн авагч</span><strong>{invoice.recipient_name}</strong>{invoice.description && <p>{invoice.description}</p>}<b className="qr-invoice-amount">{Number(invoice.amount).toLocaleString("mn-MN")} {invoice.currency}</b><button className="bank-primary-button" onClick={() => void payInvoice()} disabled={busy || invoice.is_paid || !invoice.can_pay || !account}>{invoice.is_paid ? "Төлөгдсөн" : busy ? "Төлж байна…" : "Төлбөр төлөх"}</button>{!invoice.can_pay && <small>Өөрийн үүсгэсэн нэхэмжлэлд төлбөр хийх боломжгүй.</small>}</article>}</div>}
       {message && <p className={message.includes("амжилттай") ? "bank-form-message" : "api-error"} role={message.includes("амжилттай") ? "status" : "alert"}>{message}</p>}
     </section>}
-    {paymentSuccess && <div className="transfer-success-backdrop"><section className="transfer-success-dialog" role="dialog" aria-modal="true" aria-labelledby="qr-payment-success-title"><span className="transfer-success-icon"><CheckCircle2 size={25} /></span><h2 id="qr-payment-success-title">Нэхэмжлэл амжилттай төлөгдлөө</h2><p>QR нэхэмжлэлийн төлбөр амжилттай хийгдлээ.</p><dl><div><dt>Хүлээн авагч</dt><dd>{paymentSuccess.recipient_name}</dd></div><div><dt>Төлсөн дүн</dt><dd>{Number(paymentSuccess.amount).toLocaleString("mn-MN")} {paymentSuccess.currency}</dd></div><div><dt>Нэхэмжлэлийн дугаар</dt><dd>#{paymentSuccess.qr_id}</dd></div></dl><button onClick={() => setPaymentSuccess(null)}>Хаах</button></section></div>}
+    {paymentSuccess && <div className="transfer-success-backdrop"><section className="transfer-success-dialog" role="dialog" aria-modal="true" aria-labelledby="qr-payment-success-title"><span className="transfer-success-icon"><CheckCircle2 size={25} /></span><h2 id="qr-payment-success-title">Нэхэмжлэл амжилттай төлөгдлөө</h2><p>QR нэхэмжлэлийн төлбөр амжилттай хийгдлээ.</p><dl><div><dt>Хүлээн авагч</dt><dd>{paymentSuccess.recipient_name}</dd></div><div><dt>Төлсөн дүн</dt><dd>{Number(paymentSuccess.amount).toLocaleString("mn-MN")} {paymentSuccess.currency}</dd></div><div><dt>Нэхэмжлэлийн дугаар</dt><dd>#{paymentSuccess.invoice_id}</dd></div></dl><button onClick={() => setPaymentSuccess(null)}>Хаах</button></section></div>}
   </BankPageFrame>;
 }
 

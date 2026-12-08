@@ -98,6 +98,7 @@ class QRCode(models.Model):
     amount = models.DecimalField(max_digits=18, decimal_places=2)
     description = models.CharField(max_length=240, blank=True, default="")
     qr_text = models.TextField()
+    token_hash = models.CharField(max_length=64, unique=True, null=True, blank=True)
     is_paid = models.BooleanField(default=False)
     paid_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

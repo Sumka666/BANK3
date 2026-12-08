@@ -129,7 +129,25 @@ class BankApiTests(TestCase):
             "amount": "5000", "description": "Invoice 1",
         }, token)
         self.assertEqual(qr.status_code, 200, qr.content)
-        self.assertTrue(qr.json()["data"][0]["qr_image"])
+        qr_data = qr.json()["data"][0]
+        self.assertTrue(qr_data["qr_image"])
+        self.assertTrue(qr_data["qr_token"])
+        self.assertTrue(qr_data["qrtext"].endswith(qr_data["qr_token"]))
+
+        payer_id, payer_token, _ = self.register_and_login("payer@example.com", "Payer")
+        details = self.post_json("/api/qr/", {
+            "action": "getQRDetails", "account_id": payer_id, "qr_token": qr_data["qr_token"],
+        }, payer_token)
+        self.assertEqual(details.status_code, 200, details.content)
+        invoice = details.json()["data"][0]
+        self.assertEqual(invoice["amount"], "5000.00")
+        self.assertNotIn("account_number", invoice)
+
+        payment = self.post_json("/api/qr/", {
+            "action": "payQR", "account_id": payer_id, "qr_token": qr_data["qr_token"],
+        }, payer_token)
+        self.assertEqual(payment.status_code, 200, payment.content)
+        self.assertEqual(payment.json()["data"][0]["amount"], "5000.00")
 
         ticket = self.post_json("/api/support/", {
             "action": "create", "account_id": user_id, "subject": "Test issue", "message": "Please help.",
